@@ -42,7 +42,7 @@ This project provides a web-based controller for ArduCopter drones, designed to 
 
 1.  **Clone the repository:**
     ```bash
-    git clone https://github.com/your-username/arducopter-android-controller.git
+    https://github.com/Rayeed221/drone-phone-controller.git
     cd arducopter-android-controller
     ```
 
