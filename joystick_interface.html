@@ -1,0 +1,683 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>ArduCopter Controller</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            -webkit-touch-callout: none;
+            -webkit-user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #1e3c72 0%, #2a5298 100%);
+            color: white;
+            overflow: hidden;
+            height: 100vh;
+        }
+
+        .controller-container {
+            display: grid;
+            grid-template-areas: 
+                "telemetry telemetry telemetry"
+                "left-stick controls right-stick";
+            grid-template-rows: 120px 1fr;
+            grid-template-columns: 1fr 200px 1fr;
+            height: 100vh;
+            gap: 10px;
+            padding: 10px;
+        }
+
+        .telemetry-panel {
+            grid-area: telemetry;
+            background: rgba(0, 0, 0, 0.3);
+            border-radius: 10px;
+            padding: 15px;
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 15px;
+            backdrop-filter: blur(10px);
+        }
+
+        .telemetry-item {
+            text-align: center;
+        }
+
+        .telemetry-label {
+            font-size: 12px;
+            opacity: 0.8;
+            margin-bottom: 5px;
+        }
+
+        .telemetry-value {
+            font-size: 18px;
+            font-weight: bold;
+        }
+
+        .connection-status {
+            padding: 5px 10px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: bold;
+        }
+
+        .connected {
+            background: #4CAF50;
+        }
+
+        .disconnected {
+            background: #f44336;
+        }
+
+        .joystick-container {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+        }
+
+        .left-stick {
+            grid-area: left-stick;
+        }
+
+        .right-stick {
+            grid-area: right-stick;
+        }
+
+        .joystick {
+            width: 180px;
+            height: 180px;
+            border: 3px solid rgba(255, 255, 255, 0.3);
+            border-radius: 50%;
+            position: relative;
+            background: radial-gradient(circle, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0.05) 100%);
+            margin-bottom: 20px;
+            touch-action: none;
+        }
+
+        .joystick-knob {
+            width: 60px;
+            height: 60px;
+            background: linear-gradient(135deg, #ff6b6b, #ee5a24);
+            border: 2px solid white;
+            border-radius: 50%;
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            cursor: grab;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.3);
+            transition: transform 0.1s ease;
+        }
+
+        .joystick-knob:active {
+            cursor: grabbing;
+            transform: translate(-50%, -50%) scale(1.1);
+        }
+
+        .joystick-labels {
+            display: grid;
+            grid-template-areas: 
+                ". up ."
+                "left . right"
+                ". down .";
+            gap: 5px;
+            font-size: 12px;
+            opacity: 0.7;
+        }
+
+        .label-up { grid-area: up; text-align: center; }
+        .label-down { grid-area: down; text-align: center; }
+        .label-left { grid-area: left; text-align: right; }
+        .label-right { grid-area: right; text-align: left; }
+
+        .controls-panel {
+            grid-area: controls;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .control-group {
+            width: 100%;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .control-button {
+            padding: 12px 20px;
+            border: none;
+            border-radius: 8px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            font-size: 14px;
+            touch-action: manipulation;
+        }
+
+        .arm-button {
+            background: #4CAF50;
+            color: white;
+        }
+
+        .arm-button:active {
+            background: #45a049;
+            transform: scale(0.95);
+        }
+
+        .disarm-button {
+            background: #f44336;
+            color: white;
+        }
+
+        .disarm-button:active {
+            background: #da190b;
+            transform: scale(0.95);
+        }
+
+        .mode-button {
+            background: #2196F3;
+            color: white;
+        }
+
+        .mode-button:active {
+            background: #1976D2;
+            transform: scale(0.95);
+        }
+
+        .mode-button.active {
+            background: #FF9800;
+        }
+
+        .emergency-button {
+            background: #FF5722;
+            color: white;
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0% { box-shadow: 0 0 0 0 rgba(255, 87, 34, 0.7); }
+            70% { box-shadow: 0 0 0 10px rgba(255, 87, 34, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(255, 87, 34, 0); }
+        }
+
+        .battery-indicator {
+            width: 100%;
+            height: 20px;
+            background: #333;
+            border-radius: 10px;
+            overflow: hidden;
+            margin-top: 5px;
+        }
+
+        .battery-level {
+            height: 100%;
+            transition: width 0.5s ease;
+            border-radius: 10px;
+        }
+
+        .battery-high { background: #4CAF50; }
+        .battery-medium { background: #FF9800; }
+        .battery-low { background: #f44336; }
+
+        .connection-panel {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            background: rgba(0, 0, 0, 0.8);
+            padding: 15px;
+            border-radius: 10px;
+            backdrop-filter: blur(10px);
+        }
+
+        .connection-input {
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            color: white;
+            padding: 8px;
+            border-radius: 5px;
+            margin: 5px 0;
+            width: 200px;
+        }
+
+        .connection-input::placeholder {
+            color: rgba(255, 255, 255, 0.6);
+        }
+
+        @media (max-width: 768px) {
+            .controller-container {
+                grid-template-areas: 
+                    "telemetry"
+                    "controls"
+                    "left-stick"
+                    "right-stick";
+                grid-template-rows: auto auto 250px 250px;
+                grid-template-columns: 1fr;
+            }
+
+            .telemetry-panel {
+                grid-template-columns: repeat(2, 1fr);
+            }
+
+            .joystick {
+                width: 150px;
+                height: 150px;
+            }
+
+            .connection-panel {
+                position: relative;
+                top: auto;
+                right: auto;
+                margin: 10px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="controller-container">
+        <!-- Telemetry Panel -->
+        <div class="telemetry-panel">
+            <div class="telemetry-item">
+                <div class="telemetry-label">Connection</div>
+                <div class="connection-status disconnected" id="connectionStatus">DISCONNECTED</div>
+            </div>
+            <div class="telemetry-item">
+                <div class="telemetry-label">Armed</div>
+                <div class="telemetry-value" id="armedStatus">DISARMED</div>
+            </div>
+            <div class="telemetry-item">
+                <div class="telemetry-label">Flight Mode</div>
+                <div class="telemetry-value" id="flightMode">STABILIZE</div>
+            </div>
+            <div class="telemetry-item">
+                <div class="telemetry-label">Battery</div>
+                <div class="telemetry-value" id="batteryVoltage">0.0V</div>
+                <div class="battery-indicator">
+                    <div class="battery-level battery-high" id="batteryLevel" style="width: 0%"></div>
+                </div>
+            </div>
+            <div class="telemetry-item">
+                <div class="telemetry-label">GPS</div>
+                <div class="telemetry-value" id="gpsStatus">0 sats</div>
+            </div>
+            <div class="telemetry-item">
+                <div class="telemetry-label">Altitude</div>
+                <div class="telemetry-value" id="altitude">0.0m</div>
+            </div>
+        </div>
+
+        <!-- Left Joystick (Throttle/Yaw) -->
+        <div class="joystick-container left-stick">
+            <div class="joystick" id="leftJoystick">
+                <div class="joystick-knob" id="leftKnob"></div>
+            </div>
+            <div class="joystick-labels">
+                <div class="label-up">Throttle+</div>
+                <div class="label-left">Yaw-</div>
+                <div class="label-right">Yaw+</div>
+                <div class="label-down">Throttle-</div>
+            </div>
+        </div>
+
+        <!-- Control Panel -->
+        <div class="controls-panel">
+            <div class="control-group">
+                <button class="control-button arm-button" id="armButton">ARM</button>
+                <button class="control-button disarm-button" id="disarmButton">DISARM</button>
+            </div>
+            
+            <div class="control-group">
+                <button class="control-button mode-button" data-mode="STABILIZE">STABILIZE</button>
+                <button class="control-button mode-button" data-mode="ALT_HOLD">ALT HOLD</button>
+                <button class="control-button mode-button" data-mode="LOITER">LOITER</button>
+                <button class="control-button mode-button" data-mode="RTL">RTL</button>
+            </div>
+            
+            <div class="control-group">
+                <button class="control-button emergency-button" id="emergencyButton">EMERGENCY STOP</button>
+            </div>
+        </div>
+
+        <!-- Right Joystick (Pitch/Roll) -->
+        <div class="joystick-container right-stick">
+            <div class="joystick" id="rightJoystick">
+                <div class="joystick-knob" id="rightKnob"></div>
+            </div>
+            <div class="joystick-labels">
+                <div class="label-up">Pitch+</div>
+                <div class="label-left">Roll-</div>
+                <div class="label-right">Roll+</div>
+                <div class="label-down">Pitch-</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Connection Panel -->
+    <div class="connection-panel">
+        <div style="margin-bottom: 10px; font-weight: bold;">MAVLink Connection</div>
+        <input type="text" class="connection-input" id="connectionString" placeholder="/dev/ttyUSB0" value="/dev/ttyUSB0">
+        <input type="number" class="connection-input" id="baudRate" placeholder="57600" value="57600">
+        <button class="control-button mode-button" id="connectButton" style="width: 100%; margin-top: 10px;">CONNECT</button>
+    </div>
+
+    <script>
+        class DroneController {
+            constructor() {
+                this.websocket = null;
+                this.isConnected = false;
+                this.channels = { roll: 1500, pitch: 1500, throttle: 1000, yaw: 1500 };
+                this.joysticks = {};
+                
+                this.initializeJoysticks();
+                this.initializeControls();
+                this.connectWebSocket();
+                this.startControlLoop();
+            }
+
+            connectWebSocket() {
+                try {
+                    this.websocket = new WebSocket('ws://localhost:8765');
+                    
+                    this.websocket.onopen = () => {
+                        console.log('WebSocket connected');
+                        this.updateConnectionStatus(true);
+                    };
+                    
+                    this.websocket.onmessage = (event) => {
+                        try {
+                            const data = JSON.parse(event.data);
+                            this.handleTelemetryData(data);
+                        } catch (error) {
+                            console.error('Error parsing WebSocket message:', error);
+                        }
+                    };
+                    
+                    this.websocket.onclose = () => {
+                        console.log('WebSocket disconnected');
+                        this.updateConnectionStatus(false);
+                        // Attempt to reconnect after 3 seconds
+                        setTimeout(() => this.connectWebSocket(), 3000);
+                    };
+                    
+                    this.websocket.onerror = (error) => {
+                        console.error('WebSocket error:', error);
+                        this.updateConnectionStatus(false);
+                    };
+                    
+                } catch (error) {
+                    console.error('Failed to create WebSocket:', error);
+                    this.updateConnectionStatus(false);
+                }
+            }
+
+            sendCommand(command, data = {}) {
+                if (this.websocket && this.websocket.readyState === WebSocket.OPEN) {
+                    const message = { command, ...data };
+                    this.websocket.send(JSON.stringify(message));
+                    return true;
+                }
+                return false;
+            }
+
+            initializeJoysticks() {
+                // Left joystick (Throttle/Yaw)
+                this.joysticks.left = new VirtualJoystick({
+                    container: document.getElementById('leftJoystick'),
+                    knob: document.getElementById('leftKnob'),
+                    onMove: (x, y) => {
+                        // X axis: Yaw (-1 to 1)
+                        // Y axis: Throttle (-1 to 1, inverted)
+                        this.channels.yaw = Math.round(1500 + (x * 500));
+                        this.channels.throttle = Math.round(1500 + (-y * 500));
+                        
+                        // Constrain throttle to safe range (1000-2000)
+                        this.channels.throttle = Math.max(1000, Math.min(2000, this.channels.throttle));
+                        this.channels.yaw = Math.max(1000, Math.min(2000, this.channels.yaw));
+                    }
+                });
+
+                // Right joystick (Pitch/Roll)
+                this.joysticks.right = new VirtualJoystick({
+                    container: document.getElementById('rightJoystick'),
+                    knob: document.getElementById('rightKnob'),
+                    onMove: (x, y) => {
+                        // X axis: Roll (-1 to 1)
+                        // Y axis: Pitch (-1 to 1, inverted)
+                        this.channels.roll = Math.round(1500 + (x * 500));
+                        this.channels.pitch = Math.round(1500 + (-y * 500));
+                        
+                        this.channels.roll = Math.max(1000, Math.min(2000, this.channels.roll));
+                        this.channels.pitch = Math.max(1000, Math.min(2000, this.channels.pitch));
+                    }
+                });
+            }
+
+            initializeControls() {
+                // Arm/Disarm buttons
+                document.getElementById('armButton').addEventListener('click', () => {
+                    this.sendCommand('arm');
+                });
+
+                document.getElementById('disarmButton').addEventListener('click', () => {
+                    this.sendCommand('disarm');
+                });
+
+                // Emergency stop
+                document.getElementById('emergencyButton').addEventListener('click', () => {
+                    this.sendCommand('disarm');
+                    // Reset all channels to safe values
+                    this.channels = { roll: 1500, pitch: 1500, throttle: 1000, yaw: 1500 };
+                    this.joysticks.left.reset();
+                    this.joysticks.right.reset();
+                });
+
+                // Flight mode buttons
+                document.querySelectorAll('[data-mode]').forEach(button => {
+                    button.addEventListener('click', () => {
+                        const mode = button.getAttribute('data-mode');
+                        this.sendCommand('set_mode', { mode });
+                        
+                        // Update active button
+                        document.querySelectorAll('[data-mode]').forEach(b => b.classList.remove('active'));
+                        button.classList.add('active');
+                    });
+                });
+
+                // Connection button
+                document.getElementById('connectButton').addEventListener('click', () => {
+                    const connectionString = document.getElementById('connectionString').value;
+                    const baudRate = parseInt(document.getElementById('baudRate').value);
+                    
+                    this.sendCommand('connect', {
+                        connection: connectionString,
+                        baudrate: baudRate
+                    });
+                });
+            }
+
+            startControlLoop() {
+                // Send RC override commands at 10Hz
+                setInterval(() => {
+                    if (this.isConnected) {
+                        this.sendCommand('rc_override', this.channels);
+                    }
+                }, 100);
+            }
+
+            handleTelemetryData(data) {
+                if (data.type === 'telemetry') {
+                    // Update telemetry display
+                    document.getElementById('armedStatus').textContent = data.armed ? 'ARMED' : 'DISARMED';
+                    document.getElementById('flightMode').textContent = data.mode || 'UNKNOWN';
+                    document.getElementById('batteryVoltage').textContent = `${data.battery_voltage}V`;
+                    document.getElementById('gpsStatus').textContent = `${data.gps_satellites} sats`;
+                    document.getElementById('altitude').textContent = `${data.altitude}m`;
+                    
+                    // Update battery indicator
+                    const batteryLevel = document.getElementById('batteryLevel');
+                    const batteryPercent = data.battery_percent || 0;
+                    batteryLevel.style.width = `${batteryPercent}%`;
+                    
+                    // Update battery color based on level
+                    batteryLevel.className = 'battery-level ' + 
+                        (batteryPercent > 50 ? 'battery-high' : 
+                         batteryPercent > 25 ? 'battery-medium' : 'battery-low');
+                    
+                    this.updateConnectionStatus(data.connected);
+                }
+            }
+
+            updateConnectionStatus(connected) {
+                this.isConnected = connected;
+                const statusElement = document.getElementById('connectionStatus');
+                
+                if (connected) {
+                    statusElement.textContent = 'CONNECTED';
+                    statusElement.className = 'connection-status connected';
+                } else {
+                    statusElement.textContent = 'DISCONNECTED';
+                    statusElement.className = 'connection-status disconnected';
+                }
+            }
+        }
+
+        class VirtualJoystick {
+            constructor(options) {
+                this.container = options.container;
+                this.knob = options.knob;
+                this.onMove = options.onMove || (() => {});
+                
+                this.isDragging = false;
+                this.centerX = 0;
+                this.centerY = 0;
+                this.maxDistance = 60; // Half of joystick diameter minus knob radius
+                
+                this.setupEventListeners();
+                this.calculateCenter();
+            }
+
+            setupEventListeners() {
+                // Mouse events
+                this.knob.addEventListener('mousedown', this.startDrag.bind(this));
+                document.addEventListener('mousemove', this.drag.bind(this));
+                document.addEventListener('mouseup', this.endDrag.bind(this));
+                
+                // Touch events
+                this.knob.addEventListener('touchstart', this.startDrag.bind(this));
+                document.addEventListener('touchmove', this.drag.bind(this));
+                document.addEventListener('touchend', this.endDrag.bind(this));
+                
+                // Prevent context menu
+                this.knob.addEventListener('contextmenu', (e) => e.preventDefault());
+            }
+
+            calculateCenter() {
+                const rect = this.container.getBoundingClientRect();
+                this.centerX = rect.left + rect.width / 2;
+                this.centerY = rect.top + rect.height / 2;
+            }
+
+            startDrag(event) {
+                event.preventDefault();
+                this.isDragging = true;
+                this.calculateCenter();
+                this.knob.style.transition = 'none';
+            }
+
+            drag(event) {
+                if (!this.isDragging) return;
+                
+                event.preventDefault();
+                
+                let clientX, clientY;
+                if (event.type.startsWith('touch')) {
+                    if (event.touches.length === 0) return;
+                    clientX = event.touches[0].clientX;
+                    clientY = event.touches[0].clientY;
+                } else {
+                    clientX = event.clientX;
+                    clientY = event.clientY;
+                }
+                
+                const deltaX = clientX - this.centerX;
+                const deltaY = clientY - this.centerY;
+                const distance = Math.sqrt(deltaX * deltaX + deltaY * deltaY);
+                
+                let x = deltaX;
+                let y = deltaY;
+                
+                // Constrain to circle
+                if (distance > this.maxDistance) {
+                    const ratio = this.maxDistance / distance;
+                    x = deltaX * ratio;
+                    y = deltaY * ratio;
+                }
+                
+                // Update knob position
+                this.knob.style.transform = `translate(calc(-50% + ${x}px), calc(-50% + ${y}px))`;
+                
+                // Normalize values to -1 to 1 range
+                const normalizedX = x / this.maxDistance;
+                const normalizedY = y / this.maxDistance;
+                
+                this.onMove(normalizedX, normalizedY);
+            }
+
+            endDrag(event) {
+                if (!this.isDragging) return;
+                
+                this.isDragging = false;
+                this.reset();
+            }
+
+            reset() {
+                this.knob.style.transition = 'transform 0.2s ease';
+                this.knob.style.transform = 'translate(-50%, -50%)';
+                this.onMove(0, 0);
+                
+                // Remove transition after animation
+                setTimeout(() => {
+                    if (!this.isDragging) {
+                        this.knob.style.transition = 'none';
+                    }
+                }, 200);
+            }
+        }
+
+        // Initialize the drone controller when the page loads
+        document.addEventListener('DOMContentLoaded', () => {
+            const controller = new DroneController();
+            
+            // Prevent page refresh on pull-down
+            document.body.addEventListener('touchstart', (e) => {
+                if (e.touches.length !== 1) return;
+                const { clientX, clientY } = e.touches[0];
+                const element = document.elementFromPoint(clientX, clientY);
+                if (element && !element.classList.contains('joystick-knob')) {
+                    e.preventDefault();
+                }
+            }, { passive: false });
+            
+            // Prevent zoom on double tap
+            let lastTouchEnd = 0;
+            document.addEventListener('touchend', (e) => {
+                const now = Date.now();
+                if (now - lastTouchEnd <= 300) {
+                    e.preventDefault();
+                }
+                lastTouchEnd = now;
+            }, false);
+        });
+    </script>
+</body>
+</html>
